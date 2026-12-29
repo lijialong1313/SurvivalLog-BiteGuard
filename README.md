@@ -1,14 +1,11 @@
-# SurvivalLog.BiteGuard —— 防御免啃咬（精准版）
+# SurvivalLog-BiteGuard —— 防御免啃咬（精准版）
 
 《生存日志》（SurvivalLog）v1.2.25264 的 BepInEx 6 IL2CPP 插件。
-按装置配置 ID 精确控制丧尸啃咬伤害，替代旧的「一刀切」`nodevicebite`。
+按装置配置 ID 精确控制丧尸啃咬伤害：电锯、炮台、弹药箱、门窗可分别独立开关，互不影响。
 
 ## 为什么需要它
 
-旧版 `SlDefenseMod` 的 `nodevicebite` 直接拦截 `TowerCombatManager.FindBiteableNearby`，
-让丧尸**完全无视**所有装置去啃玩家/门窗——结果电锯、炮台、弹药箱、门窗、尖刺、电网
-全部被越过，过度拦截。
-
+如果让丧尸完全无视所有防御装置，电锯、炮台、弹药箱、门窗、尖刺、电网会被一并越过。
 本插件改为拦截装置啃咬**伤害结算的唯一入口**：
 
 ```
@@ -71,4 +68,3 @@ dotnet build -c Release
 
 - v1.1.0 —— 新增门窗免啃咬专项：拦截 `FurnitureDurabilityComponent.TakeDamage`，
   按 `Config_Furniture.SlotType`（门=8 / 窗=9）或 `Door` 白名单精准置零。
-- v1.0.0 —— 首个版本：电锯/炮台/弹药库免啃咬，门窗预留。

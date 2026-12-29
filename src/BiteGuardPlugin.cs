@@ -9,16 +9,13 @@ using GameCore.HotUpdate.Battle.Logic;
 using HarmonyLib;
 
 // ============================================================================
-//  SurvivalLog.BiteGuard —— 防御免啃咬（精准版）v1.0.0
+//  SurvivalLog-BiteGuard —— 防御免啃咬（精准版）v1.1.0
 // ----------------------------------------------------------------------------
-//  替代 SlDefenseMod 已移除的 nodevicebite（一刀切阻断 FindBiteableNearby，
-//  导致门窗/电锯/尖刺/电网全被无视的过度拦截 bug）。
-//
 //  做法：Harmony prefix 拦截 TowerCombatManager.GetDeviceBiteDamage(int
 //  zombieTypeId, int deviceConfigId) —— 这是丧尸啃咬「装置」伤害的唯一判定门
-//  （反编译核实：v1.2.25264 @0x38C8F90，被 ApplyZombieBite 调用）。门窗不走这条
-//  （门窗走 NotifyDoorWindowBitten，slot 8/9），所以本插件天然不影响门窗；要免
-//  门窗啃咬请配合官方白名单或后续门窗专项。
+//  （反编译核实：v1.2.25264 @0x38C8F90，被 ApplyZombieBite 调用）。
+//  门窗（slot 8/9）另走 FurnitureDurabilityComponent.TakeDamage，由专项 prefix
+//  按 SlotType 或 Door 白名单精准置零（见下方 DoorWindowBitePatch）。
 //
 //  对「勾选免啃咬」的装置配置 ID 恒返回 0（不掉血），其余装置照常按原版白名单
 //  结算。每组一个开关 + 一个可编辑的 ID 列表，游戏加新装置也能手动补。
@@ -31,7 +28,7 @@ namespace SurvivalLog.ModShared
     {
         public const string Guid = "com.slmod.biteguard";
         public const string Name = "BiteGuard";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         internal static ManualLogSource Logger;
 

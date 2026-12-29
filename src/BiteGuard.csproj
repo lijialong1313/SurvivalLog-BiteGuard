@@ -28,7 +28,7 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="ModManager.Name" Value="BiteGuard&#10;防御免啃咬（精准版）" />
-    <AssemblyMetadata Include="ModManager.Description" Value="按装置配置 ID 精确控制丧尸啃咬：电锯/门窗/各类枪独立开关，不再一刀切。拦截 TowerCombatManager.GetDeviceBiteDamage 与 FurnitureDurabilityComponent.TakeDamage（门窗按 SlotType 8/9 精准置零）。&#10;替代 SlDefenseMod 已移除的 nodevicebite。" />
+    <AssemblyMetadata Include="ModManager.Description" Value="按装置配置 ID 精确控制丧尸啃咬：电锯/门窗/各类枪独立开关，互不影响。拦截 TowerCombatManager.GetDeviceBiteDamage 与 FurnitureDurabilityComponent.TakeDamage（门窗按 SlotType 8/9 精准置零）。" />
     <AssemblyMetadata Include="ModManager.Author" Value="Night / rebuilt-local" />
     <AssemblyMetadata Include="ModManager.Category" Value="Gameplay" />
     <AssemblyMetadata Include="ModManager.GameVersion" Value="1.2.25264" />
