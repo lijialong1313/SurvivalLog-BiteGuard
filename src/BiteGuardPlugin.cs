@@ -4,6 +4,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
+using GameCore.HotUpdate;
 using GameCore.HotUpdate.Battle.Logic;
 using HarmonyLib;
 
@@ -52,6 +53,9 @@ namespace SurvivalLog.ModShared
         // 运行时生效的「免啃咬装置配置 ID」集合。
         internal static readonly HashSet<int> ProtectedIds = new HashSet<int>();
 
+        // 门窗家具配置 ID 集合（由 DoorIds 解析；SlotType 8/9 门窗在补丁里另判）。
+        internal static readonly HashSet<int> DoorWindowConfigIds = new HashSet<int>();
+
         public override void Load()
         {
             Logger = this.Log;
@@ -72,10 +76,13 @@ namespace SurvivalLog.ModShared
             Verbose      = cb.Bind("Debug",  "Verbose", false, "打印每次拦截明细。");
 
             RebuildProtected();
+            RebuildDoorWindow();
             new Harmony(Guid).PatchAll();
 
             Logger.LogInfo("[BiteGuard] 已加载，免啃咬装置配置 ID：" +
                         (ProtectedIds.Count == 0 ? "(无)" : string.Join(",", ProtectedIds)));
+            Logger.LogInfo("[BiteGuard] 门窗免啃咬：" + (NoDoorBite != null && NoDoorBite.Value ? "开启" : "关闭") +
+                        "，门窗白名单 ID：" + (DoorWindowConfigIds.Count == 0 ? "(无，仅按 SlotType 8/9 判定)" : string.Join(",", DoorWindowConfigIds)));
         }
 
         // 重新解析 cfg，重建 ProtectedIds（cfg 改动后重启生效；此处也供热重载调用）。
@@ -86,6 +93,13 @@ namespace SurvivalLog.ModShared
             if (NoTurretBite != null && NoTurretBite.Value) AddIds(TurretIds);
             if (NoAmmoBite != null && NoAmmoBite.Value)  AddIds(AmmoIds);
             if (NoDoorBite != null && NoDoorBite.Value)  AddIds(DoorIds);
+        }
+
+        // 重建门窗白名单（DoorIds）。
+        internal static void RebuildDoorWindow()
+        {
+            DoorWindowConfigIds.Clear();
+            if (NoDoorBite != null && NoDoorBite.Value) AddIds(DoorIds);
         }
 
         private static void AddIds(ConfigEntry<string> entry)
@@ -121,6 +135,108 @@ namespace SurvivalLog.ModShared
                 BiteGuardPlugin.Logger.LogInfo("[BiteGuard] 装置 " + deviceConfigId + " 免啃咬（伤害置 0）");
             }
             return false; // 跳过原版
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    //  门窗专项补丁：拦截家具耐久伤害门，门窗（SlotType 8/9）免啃咬
+    // ------------------------------------------------------------------------
+    //  反编译核实（v1.2.25264，GameAssembly.dll）：
+    //    FurnitureDurabilityComponent.TakeDamage(int damage, bool isRepair,
+    //        string deathCauseKey, bool bypassShield)  Offset 0x322D530
+    //    是家具（含门窗）耐久扣血的统一入口。门窗判定链：
+    //      this(FurnitureDurabilityComponent).ownerInstanceId
+    //        -> BattleLogicWorld.Instance._AgentManager.GetAgent(id) as Furniture
+    //        -> Furniture.AgentConfigId（== Config_Furniture.ID，BaseAgent.Initialize
+    //           @0x3342900 里 mov eax,[rbx+0x10]; mov [rdi+0x30],eax 核实）
+    //        -> ConfigManager.Instance.Get_Config_Furniture(id).SlotType
+    //    SlotType == 8（门）/ 9（窗）即门窗（IsPetRaidDoorWindow @0x32C4BB0 同判定）。
+    //  门窗免啃咬开启时，对门窗家具的 TakeDamage 恒置 damage=0 并跳过原版。
+    // ------------------------------------------------------------------------
+    [HarmonyPatch(typeof(FurnitureDurabilityComponent), "TakeDamage")]
+    internal static class DoorWindowBitePatch
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(FurnitureDurabilityComponent __instance, ref int damage)
+        {
+            if (BiteGuardPlugin.NoDoorBite == null || !BiteGuardPlugin.NoDoorBite.Value)
+            {
+                return true; // 门窗免啃咬未开启，走原版
+            }
+
+            // 白名单优先：DoorIds 里显式列出的家具配置 ID 也免啃咬
+            // （ownerInstanceId -> Furniture.AgentConfigId）
+            int configId = ResolveDoorWindowConfigId(__instance);
+            if (configId <= 0)
+            {
+                return true; // 拿不到 owner，走原版（不误伤）
+            }
+
+            // 判定门窗：①SlotType 8/9（门/窗）②或 DoorIds 白名单显式列出
+            bool isDoorWindow = DoorWindowHelper.IsDoorWindowConfig(configId);
+            if (!isDoorWindow)
+            {
+                return true; // 非门窗家具，走原版
+            }
+
+            damage = 0;
+            if (BiteGuardPlugin.Verbose != null && BiteGuardPlugin.Verbose.Value)
+            {
+                BiteGuardPlugin.Logger.LogInfo("[BiteGuard] 门窗家具 " + configId + " 免啃咬（伤害置 0）");
+            }
+            return false; // 跳过原版
+        }
+
+        // ownerInstanceId -> Furniture.AgentConfigId；拿不到返回 -1。
+        private static int ResolveDoorWindowConfigId(FurnitureDurabilityComponent comp)
+        {
+            try
+            {
+                if (comp == null) return -1;
+                long owner = comp.ownerInstanceId;
+                if (owner <= 0) return -1;
+
+                var world = BaseSingleton<BattleLogicWorld>.Instance;
+                if (world == null || world._AgentManager == null) return -1;
+
+                BaseAgent agent = world._AgentManager.GetAgent(owner);
+                if (agent is Furniture furniture)
+                {
+                    return furniture.AgentConfigId;
+                }
+                return -1;
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+    }
+
+    // 门窗判定辅助：ConfigManager.Get_Config_Furniture(configId).SlotType == 8/9，
+    // 或 configId 在 DoorIds 白名单里。
+    internal static class DoorWindowHelper
+    {
+        internal static bool IsDoorWindowConfig(int configId)
+        {
+            // 白名单显式命中
+            if (BiteGuardPlugin.DoorWindowConfigIds.Contains(configId))
+            {
+                return true;
+            }
+            // SlotType 判定
+            try
+            {
+                if (!BaseSingleton<ConfigManager>.IsInstanceCreated) return false;
+                Config_Furniture cfg = BaseSingleton<ConfigManager>.Instance.Get_Config_Furniture(configId);
+                if (cfg == null) return false;
+                int slot = cfg.SlotType;
+                return slot == 8 || slot == 9; // 8=门 9=窗
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }
